@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>魔特打卡</title>
+  <meta name="theme-color" content="#2e7d32">
+  <script src="https://accounts.google.com/gsi/client" async defer onload="gisReady()"></script>
+  <style>
+    body { font-family: -apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif; margin: 0; background: #f4f5f9; color: #222; }
+    .wrap { max-width: 480px; margin: 0 auto; padding: 18px; }
+    h1 { font-size: 20px; margin: 0 0 4px; }
+    .muted { color: #888; font-size: 13px; }
+    .clock { font-size: 44px; font-weight: 700; margin: 6px 0 4px; letter-spacing: 1px; }
+    .card { background: #fff; border-radius: 14px; padding: 14px 16px; margin: 14px 0; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+    .today { font-size: 17px; }
+    .btns { display: flex; gap: 12px; }
+    .big { flex: 1; font-size: 20px; padding: 24px 0; border: 0; border-radius: 14px; color: #fff; font-weight: 700; cursor: pointer; }
+    .in { background: #2e7d32; }
+    .out { background: #1565c0; }
+    .big:disabled { opacity: .45; }
+    textarea { width: 100%; box-sizing: border-box; border: 1px solid #ccc; border-radius: 10px; padding: 10px; font-size: 15px; margin-top: 6px; font-family: inherit; }
+    textarea.need { border: 2px solid #e53935; }
+    .msg { margin-top: 10px; font-weight: 600; min-height: 1.2em; }
+    .bal { display: flex; gap: 12px; }
+    .bal > div { flex: 1; text-align: center; }
+    .bal b { display: block; font-size: 26px; margin: 4px 0; }
+    .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+    .title { font-weight: 700; }
+    .tab { padding: 5px 12px; margin-left: 6px; border: 1px solid #ccc; border-radius: 16px; background: #fff; font-size: 13px; color: #333; cursor: pointer; }
+    .tab.on { background: #333; border-color: #333; color: #fff; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { padding: 8px 3px; border-bottom: 1px solid #eee; text-align: center; vertical-align: middle; }
+    th { color: #666; font-weight: 600; }
+    .wd { color: #999; font-size: 12px; }
+    .miss td { background: #fdecea; }
+    .leave { color: #c62828; }
+    .fixbtn { border: 1.5px solid #e53935; color: #e53935; background: #fff; border-radius: 8px; padding: 3px 10px; font-size: 13px; font-weight: 700; cursor: pointer; }
+    .fixbtn:disabled { opacity: .5; }
+    .done { display: inline-block; margin-top: 3px; border: 1px solid #999; color: #777; border-radius: 8px; padding: 0 7px; font-size: 11px; }
+    .link { background: none; border: 0; color: #1565c0; font-size: 13px; padding: 0; cursor: pointer; text-decoration: underline; }
+    #login { text-align: center; padding-top: 40px; }
+    #gbtn { display: inline-block; margin-top: 16px; }
+    .hide { display: none; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- 登入畫面 -->
+  <div id="login" class="hide">
+    <h1>魔特打卡</h1>
+    <p class="muted">請用公司登記的 Google 帳號登入</p>
+    <div id="gbtn"></div>
+    <p class="msg" id="loginMsg"></p>
+  </div>
+
+  <!-- 打卡畫面 -->
+  <div id="app" class="hide">
+    <h1 id="hello">你好</h1>
+    <div class="muted"><span id="who"></span>　<button class="link" onclick="logout()">切換帳號</button></div>
+    <div class="muted" id="date" style="margin-top:6px"></div>
+    <div class="clock" id="clock">--:--</div>
+
+    <div class="card today" id="todayStatus">今日：載入中…</div>
+
+    <div class="btns">
+      <button class="big in" id="bIn" onclick="doPunch('上班')">上班打卡</button>
+      <button class="big out" id="bOut" onclick="doPunch('下班')">下班打卡</button>
+    </div>
+
+    <div class="card">
+      <div class="muted">補打卡說明（當天補按上班或下班時請填寫，例如：早上忘記打卡，9:00 已到公司）</div>
+      <textarea id="note" rows="2"></textarea>
+      <div class="msg" id="msg"></div>
+    </div>
+
+    <div class="card">
+      <div class="bal">
+        <div>特休剩餘<b id="annual">-</b><span class="muted" id="annualP"></span></div>
+        <div>補休剩餘<b id="comp">-</b></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="head">
+        <span class="title" id="mTitle">本月出勤</span>
+        <span><button class="tab" id="tabLast" onclick="loadMonth('last')">上月</button><button class="tab on" id="tabThis" onclick="loadMonth('this')">本月</button></span>
+      </div>
+      <table>
+        <thead><tr><th>日期</th><th>上班</th><th>下班</th><th>狀態</th></tr></thead>
+        <tbody id="rows"><tr><td colspan="4" class="muted">載入中…</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
+
+<script>
+  /* ========= 設定：只需要改這兩行 ========= */
+  var CLIENT_ID = '在這裡貼上用戶端ID.apps.googleusercontent.com';
+  var API_URL = 'https://script.google.com/macros/s/AKfycbxKhd34uuCqPuridB_8V1H-4_B5ytyQoKpQ_fd5juJC5J8SIErZ1VMwT05shvM1KzKM3g/exec';
+  /* ====================================== */
+
+  var $ = function (id) { return document.getElementById(id); };
+  var TOKEN_KEY = 'motech_clock_token';
+  var token = null;
+  var cur = null;
+
+  /* ---------- 登入憑證 ---------- */
+  function jwtPayload(t) {
+    try {
+      var s = t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+      while (s.length % 4) s += '=';
+      return JSON.parse(decodeURIComponent(escape(atob(s))));
+    } catch (e) { return {}; }
+  }
+  function tokenValid(t) { return !!t && (jwtPayload(t).exp || 0) > Date.now() / 1000 + 60; }
+  function saveToken(t) { token = t; try { localStorage.setItem(TOKEN_KEY, t); } catch (e) {} }
+  function loadToken() { try { return localStorage.getItem(TOKEN_KEY); } catch (e) { return null; } }
+  function clearToken() { token = null; try { localStorage.removeItem(TOKEN_KEY); } catch (e) {} }
+
+  /* ---------- Google 登入 ---------- */
+  function gisReady() {
+    google.accounts.id.initialize({
+      client_id: CLIENT_ID,
+      callback: onCredential,
+      auto_select: true,
+      cancel_on_tap_outside: false
+    });
+    google.accounts.id.renderButton($('gbtn'), { theme: 'filled_blue', size: 'large', text: 'signin_with', shape: 'pill', locale: 'zh-TW' });
+    var t = loadToken();
+    if (tokenValid(t)) {
+      token = t;
+      showApp();
+      load('');
+    } else {
+      showLogin('');
+    }
+  }
+  function onCredential(resp) {
+    saveToken(resp.credential);
+    showApp();
+    load(cur ? cur.month : '');
+  }
+  function showLogin(msg) {
+    $('app').classList.add('hide');
+    $('login').classList.remove('hide');
+    $('loginMsg').textContent = msg || '';
+    try { google.accounts.id.prompt(); } catch (e) {}
+  }
+  function showApp() {
+    $('login').classList.add('hide');
+    $('app').classList.remove('hide');
+    $('who').textContent = jwtPayload(token).email || '';
+  }
+  function logout() {
+    clearToken();
+    cur = null;
+    try { google.accounts.id.disableAutoSelect(); } catch (e) {}
+    showLogin('');
+  }
+
+  /* ---------- 呼叫 Apps Script ---------- */
+  function api(payload) {
+    if (!tokenValid(token)) {
+      clearToken();
+      showLogin('登入已過期，請再登入一次');
+      return Promise.reject(new Error('登入已過期'));
+    }
+    payload.idToken = token;
+    return fetch(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload)
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d.ok) {
+          if (/登入|名單|憑證/.test(d.error || '')) {
+            clearToken();
+            try { google.accounts.id.disableAutoSelect(); } catch (e) {}
+            showLogin(d.error);
+          }
+          throw new Error(d.error || '未知錯誤');
+        }
+        return d;
+      });
+  }
+
+  /* ---------- 時鐘 ---------- */
+  function taipeiHM() {
+    var n = new Date(Date.now() + 8 * 3600 * 1000);
+    return ('0' + n.getUTCHours()).slice(-2) + ':' + ('0' + n.getUTCMinutes()).slice(-2);
+  }
+  function tick() {
+    $('clock').textContent = taipeiHM();
+    $('date').textContent = new Date().toLocaleDateString('zh-TW', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long', timeZone: 'Asia/Taipei' });
+  }
+  tick();
+  setInterval(tick, 10000);
+
+  /* ---------- 載入 ---------- */
+  function load(month) {
+    $('rows').innerHTML = '<tr><td colspan="4" class="muted">載入中…</td></tr>';
+    api({ action: 'data', month: month || '' })
+      .then(render)
+      .catch(function (err) {
+        $('rows').innerHTML = '';
+        $('todayStatus').textContent = '載入失敗：' + err.message;
+      });
+  }
+  function loadMonth(which) {
+    if (!cur) return;
+    load(which === 'last' ? cur.lastMonth : cur.thisMonth);
+  }
+
+  /* ---------- 打卡 ---------- */
+  function doPunch(type) {
+    var note = $('note').value.trim();
+    if (type === '上班' && !note && cur && !cur.todayIn &&
+        ((taipeiHM() >= '12:00' && !cur.todayAmLeave) || cur.todayOut)) {
+      needNote();
+      return;
+    }
+    setBusy(true);
+    $('msg').textContent = '送出中…';
+    api({ action: 'punch', type: type, note: note })
+      .then(function (d) {
+        $('msg').textContent = '✅ ' + type + '打卡成功（' + d.punched + '）';
+        $('note').value = '';
+        $('note').className = '';
+        render(d);
+      })
+      .catch(function (err) {
+        if (err.message.indexOf('補打卡說明') >= 0) { needNote(); return; }
+        $('msg').textContent = '❌ 打卡失敗：' + err.message;
+      })
+      .then(function () { setBusy(false); });
+  }
+  function needNote() {
+    $('msg').textContent = '⚠️ 現在補按上班打卡，請先在上面寫下原因再按一次';
+    $('note').className = 'need';
+    $('note').focus();
+  }
+  function setBusy(b) {
+    var off = b || !!(cur && cur.todayFullLeave);
+    $('bIn').disabled = off;
+    $('bOut').disabled = off;
+  }
+
+  /* ---------- 補登 ---------- */
+  function doFix(r, which, btn) {
+    var label = which === 'in' ? '上班' : '下班';
+    var t = which === 'in' ? r.fixIn : r.fixOut;
+    if (!confirm('確定要補登 ' + r.date.slice(5) + ' 的' + label + '時間為 ' + t + ' 嗎？')) return;
+    btn.disabled = true;
+    btn.textContent = '處理中';
+    api({ action: 'fix', date: r.date, which: which })
+      .then(render)
+      .catch(function (err) {
+        alert('補登失敗：' + err.message);
+        btn.disabled = false;
+        btn.textContent = '未補登';
+      });
+  }
+
+  /* ---------- 畫面 ---------- */
+  function render(d) {
+    cur = d;
+    $('hello').textContent = '你好，' + d.name;
+    $('todayStatus').textContent = '今日：上班 ' + (d.todayIn || '—') + '　下班 ' + (d.todayOut || '—') +
+      (d.todayStatus ? '　（' + d.todayStatus + '）' : '');
+    if (d.todayFullLeave) $('todayStatus').textContent = '今日：' + d.todayStatus + '，不需要打卡';
+    setBusy(false);
+
+    if (d.annual) {
+      $('annual').textContent = d.annual.remaining + ' 天';
+      $('annualP').textContent = d.annual.start + ' ~ ' + d.annual.end;
+    } else {
+      $('annual').textContent = '—';
+      $('annualP').textContent = '尚未設定到職日';
+    }
+    $('comp').textContent = d.comp.remaining + ' 天';
+
+    var p = d.month.split('-');
+    $('mTitle').textContent = p[0] + ' 年 ' + Number(p[1]) + ' 月出勤';
+    $('tabThis').className = 'tab' + (d.month === d.thisMonth ? ' on' : '');
+    $('tabLast').className = 'tab' + (d.month === d.lastMonth ? ' on' : '');
+
+    var tb = $('rows');
+    tb.innerHTML = '';
+    if (!d.rows.length) {
+      tb.innerHTML = '<tr><td colspan="4" class="muted">這個月還沒有紀錄</td></tr>';
+      return;
+    }
+    d.rows.forEach(function (r) { tb.appendChild(makeRow(r)); });
+  }
+
+  function makeRow(r) {
+    var tr = document.createElement('tr');
+    if (r.incomplete) tr.className = 'miss';
+
+    var tdDate = document.createElement('td');
+    tdDate.appendChild(document.createTextNode(r.date.slice(5)));
+    var wd = document.createElement('div');
+    wd.className = 'wd';
+    wd.textContent = '（' + r.wd + '）';
+    tdDate.appendChild(wd);
+    tr.appendChild(tdDate);
+
+    tr.appendChild(timeCell(r, 'in'));
+    tr.appendChild(timeCell(r, 'out'));
+
+    var tdS = document.createElement('td');
+    tdS.textContent = r.status;
+    if (r.status) tdS.className = 'leave';
+    tr.appendChild(tdS);
+    return tr;
+  }
+
+  function timeCell(r, which) {
+    var td = document.createElement('td');
+    var t = which === 'in' ? r.inT : r.outT;
+    var fixed = which === 'in' ? r.inFix : r.outFix;
+    var can = which === 'in' ? r.canFixIn : r.canFixOut;
+    if (t) {
+      td.appendChild(document.createTextNode(t));
+      if (fixed) {
+        var s = document.createElement('div');
+        var tag = document.createElement('span');
+        tag.className = 'done';
+        tag.textContent = '已補登';
+        s.appendChild(tag);
+        td.appendChild(s);
+      }
+    } else if (can) {
+      var b = document.createElement('button');
+      b.className = 'fixbtn';
+      b.textContent = '未補登';
+      b.onclick = function () { doFix(r, which, b); };
+      td.appendChild(b);
+    } else {
+      td.textContent = '—';
+    }
+    return td;
+  }
+</script>
+</body>
+</html>
