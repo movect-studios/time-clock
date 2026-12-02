@@ -103,72 +103,64 @@
   /* ====================================== */
 
   var $ = function (id) { return document.getElementById(id); };
-  var TOKEN_KEY = 'motech_clock_token';
-  var token = null;
+  var SESSION_KEY = 'motech_clock_session'; // 登入一次後記住這支手機（約 180 天）
+  var session = null;
   var cur = null;
+  var gisLoaded = false;
 
-  /* ---------- 登入憑證 ---------- */
-  function jwtPayload(t) {
-    try {
-      var s = t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
-      while (s.length % 4) s += '=';
-      return JSON.parse(decodeURIComponent(escape(atob(s))));
-    } catch (e) { return {}; }
+  function saveSession(s) { session = s; try { localStorage.setItem(SESSION_KEY, s); } catch (e) {} }
+  function loadSession() { try { return localStorage.getItem(SESSION_KEY); } catch (e) { return null; } }
+  function clearSession() { session = null; try { localStorage.removeItem(SESSION_KEY); } catch (e) {} }
+
+  /* ---------- 開啟頁面：記得登入就直接進入，不用等 Google ---------- */
+  session = loadSession();
+  if (session) {
+    showApp();
+    load('');
   }
-  function tokenValid(t) { return !!t && (jwtPayload(t).exp || 0) > Date.now() / 1000 + 60; }
-  function saveToken(t) { token = t; try { localStorage.setItem(TOKEN_KEY, t); } catch (e) {} }
-  function loadToken() { try { return localStorage.getItem(TOKEN_KEY); } catch (e) { return null; } }
-  function clearToken() { token = null; try { localStorage.removeItem(TOKEN_KEY); } catch (e) {} }
 
-  /* ---------- Google 登入 ---------- */
+  /* ---------- Google 登入（只有第一次或登出後才需要） ---------- */
   function gisReady() {
+    gisLoaded = true;
     google.accounts.id.initialize({
       client_id: CLIENT_ID,
       callback: onCredential,
-      auto_select: true,
       cancel_on_tap_outside: false
     });
     google.accounts.id.renderButton($('gbtn'), { theme: 'filled_blue', size: 'large', text: 'signin_with', shape: 'pill', locale: 'zh-TW' });
-    var t = loadToken();
-    if (tokenValid(t)) {
-      token = t;
-      showApp();
-      load('');
-    } else {
-      showLogin('');
-    }
+    if (!session) showLogin('');
   }
   function onCredential(resp) {
-    saveToken(resp.credential);
     showApp();
-    load(cur ? cur.month : '');
+    $('todayStatus').textContent = '登入中…';
+    post({ action: 'data', idToken: resp.credential })
+      .then(function (d) {
+        if (d.session) saveSession(d.session);
+        render(d);
+      })
+      .catch(function (err) { showLogin(err.message); });
   }
   function showLogin(msg) {
     $('app').classList.add('hide');
     $('login').classList.remove('hide');
     $('loginMsg').textContent = msg || '';
-    try { google.accounts.id.prompt(); } catch (e) {}
+    if (gisLoaded) { try { google.accounts.id.prompt(); } catch (e) {} }
   }
   function showApp() {
     $('login').classList.add('hide');
     $('app').classList.remove('hide');
-    $('who').textContent = jwtPayload(token).email || '';
   }
   function logout() {
-    clearToken();
+    var s = session;
+    clearSession();
     cur = null;
+    if (s) post({ action: 'logout', session: s }).catch(function () {});
     try { google.accounts.id.disableAutoSelect(); } catch (e) {}
     showLogin('');
   }
 
   /* ---------- 呼叫 Apps Script ---------- */
-  function api(payload) {
-    if (!tokenValid(token)) {
-      clearToken();
-      showLogin('登入已過期，請再登入一次');
-      return Promise.reject(new Error('登入已過期'));
-    }
-    payload.idToken = token;
+  function post(payload) {
     return fetch(API_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -176,16 +168,24 @@
     })
       .then(function (r) { return r.json(); })
       .then(function (d) {
-        if (!d.ok) {
-          if (/登入|名單|憑證/.test(d.error || '')) {
-            clearToken();
-            try { google.accounts.id.disableAutoSelect(); } catch (e) {}
-            showLogin(d.error);
-          }
-          throw new Error(d.error || '未知錯誤');
-        }
+        if (!d.ok) throw new Error(d.error || '未知錯誤');
         return d;
       });
+  }
+  function api(payload) {
+    if (!session) {
+      showLogin('請先登入');
+      return Promise.reject(new Error('請先登入'));
+    }
+    payload.session = session;
+    return post(payload).catch(function (err) {
+      if (/登入|名單|憑證/.test(err.message)) {
+        clearSession();
+        try { google.accounts.id.disableAutoSelect(); } catch (e) {}
+        showLogin(err.message);
+      }
+      throw err;
+    });
   }
 
   /* ---------- 時鐘 ---------- */
@@ -269,6 +269,7 @@
   function render(d) {
     cur = d;
     $('hello').textContent = '你好，' + d.name;
+    $('who').textContent = d.email || '';
     $('todayStatus').textContent = '今日：上班 ' + (d.todayIn || '—') + '　下班 ' + (d.todayOut || '—') +
       (d.todayStatus ? '　（' + d.todayStatus + '）' : '');
     if (d.todayFullLeave) $('todayStatus').textContent = '今日：' + d.todayStatus + '，不需要打卡';
@@ -345,6 +346,9 @@
     }
     return td;
   }
+
+  // Google 登入元件比網頁先載入完成時，在這裡補呼叫
+  if (window.google && google.accounts && google.accounts.id && !gisLoaded) gisReady();
 </script>
 </body>
 </html>
